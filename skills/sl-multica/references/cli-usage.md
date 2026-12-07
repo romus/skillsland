@@ -13,6 +13,9 @@ the API directly.
 ## Global flags, output, exit codes
 - Global flags (anywhere after the command): `--profile <name>`, `--workspace-id <uuid>`
   (or env `MULTICA_WORKSPACE_ID`), `--server-url <url>`, `--debug` (full error chain on stderr).
+- The workspace: `--workspace-id`, then `MULTICA_WORKSPACE_ID`, then the profile's default (set by
+  `multica workspace switch`). The flag and the env take the UUID only (sent as is): turn a slug into
+  it with `multica workspace get <slug>`.
 - JSON output: pass `--output json` wherever it is shown below. Several commands default to a
   table, so always pass it.
 - Exit codes: `0` ok, `1` other, `2` network (timeout, DNS, refused, TLS), `3` auth (401/403:
@@ -25,7 +28,9 @@ multica version
 multica auth status                          # stderr: "Server: <url>" / "User: <name> (<email>)" / "Token: <prefix>"
 multica config show                          # stdout lines: "server_url: ...", "app_url: ...", "workspace_id: ..."
 multica user profile get --output json       # /api/me: {"id","name","email",...}   -> me = .id
-multica workspace get --output json          # current workspace: {"id","name","slug",...}
+multica workspace get [<id|slug|prefix>] --output json   # no argument: the default workspace: {"id","name","slug",...}
+multica workspace list --output json         # all your workspaces: [{"id","name","slug",...}]
+multica workspace switch <id|slug|prefix>    # sets the profile's default workspace (verifies access)
 multica agent list --output json             # [{"id","name","runtime_id","runtime_bound","runtime_availability","status","model",...}]
 multica agent get <agent-id> --output json
 multica runtime list --output json           # [{"id","name","provider","status","last_seen_at","runtime_mode"}]
@@ -46,8 +51,14 @@ multica issue rerun <id> --output json               # re-enqueue the current ag
 multica issue pull-requests <id> --output json
 multica issue usage <id> --output json               # token totals across all runs
 ```
+- `--project` takes the project's UUID or a UUID prefix, never its title. Find it by title:
+  ```
+  multica project list [--search <text>] --output json   # a JSON array: [{"id","title","status","archived_at",...}]
+  ```
+  `--search` keeps projects whose title contains the text (case ignored); archived projects are
+  left out. Creating an issue in an archived project fails with the `multica project restore` command.
 - The issue object: `id`, `identifier` (e.g. `MUL-123`), `number`, `title`, `description`,
-  `status`, `status_category`, `priority`, `assignee_type`, `assignee_id`, `created_at`,
+  `status`, `status_category`, `priority`, `assignee_type`, `assignee_id`, `project_id`, `created_at`,
   `updated_at`, ...
 - `<id>` accepts the UUID or the key (`MUL-123`). A key costs an extra lookup request on every call
   and a full UUID does not, so use the UUID in commands and show the key to the user. mc_await
