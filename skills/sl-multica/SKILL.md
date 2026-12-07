@@ -1,7 +1,7 @@
 ---
 name: sl-multica
 description: This skill should be used when the user asks to "delegate this task to Multica", "hand this to a Multica agent", "create a Multica issue for agent <name>", "continue MUL-123", or invokes "/sl-multica" (optionally with a mode word and the task text, e.g. "/sl-multica auto …" or "/sl-multica proxy …", or with an issue key to resume, e.g. "/sl-multica MUL-123"). Hands a development task to an AI agent in Multica from a dictated text, in a NEW Rex terminal session — a local Codex (the default, or Claude Code when asked) there turns the text into a proper issue, creates it, waits for the agent, answers its questions and reports the result. Three modes — ask (the default, you confirm the issue and every answer), auto (no confirmations, the Multica agent decides on its own), proxy (the local agent answers for you from the task, the thread and the code). Uses only the official `multica` CLI and `rex`. NOT for administering Multica (agents, runtimes, members) or bulk triage.
-version: 0.1.0
+version: 0.1.1
 targets:
   - claude-code
   - codex
@@ -40,7 +40,8 @@ user (see "Answering by mode").
 
 # Launch (the user's session)
 
-Do only this; never create the issue or wait here.
+Do only this: open the session, say one line, stop. Never create the issue or wait here, and never
+follow, check or touch the new session afterwards: it drives and watches the task on its own.
 
 1. **Parse** the user's message:
    - mode word at the start: `ask`, `auto` or `proxy`. None → `ask`.
@@ -86,8 +87,16 @@ Do only this; never create the issue or wait here.
 5. `ask` mode: show the session in the app, `rex do session.select session_id=<.session_id>`
    (ignore a failure).
 6. Tell the user ONE line in their language, e.g.
-   `Opened Rex session csv-stream-1205 (Codex, mode ask): the issue draft will be there.`
+   `Opened Rex session csv-stream-1205 (Codex, mode ask): the issue draft and everything after it will be there.`
    If step 5 failed in `ask` mode, add "switch to it in the Rex sidebar".
+7. **Stop.** End your turn: the skill is done in this session. Do NOT, now or later in this session:
+   - read, capture or wait on the new session's output (no `rex` reads or waits on it);
+   - poll it or check that the driver started;
+   - answer its prompts (e.g. Claude Code's "trust this folder?": the user does that there);
+   - run `mc_await.py` or any `multica` command here.
+
+   If the user later asks about the task here, point them to that session, or to
+   `/sl-multica MUL-123 status` to open a fresh one if it died.
 
 ---
 

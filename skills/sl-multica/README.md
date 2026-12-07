@@ -3,7 +3,9 @@
 Hands a development task to an AI agent in [Multica](https://github.com/multica-ai/multica) and
 drives it to a result — from a text you dictate. The skill opens a **new Rex terminal session**
 where a local Codex (or Claude Code, when you ask for it) turns the text into a proper issue, creates it, waits for
-the Multica agent, answers its questions and reports back. Your own window stays free.
+the Multica agent, answers its questions and reports back. Your own window stays free: it only
+opens the session and does not watch it. The issue draft, the agent's questions and the report all
+appear in the new session.
 
 One task = one Rex session = one local agent that drives it.
 
