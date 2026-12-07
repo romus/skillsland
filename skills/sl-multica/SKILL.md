@@ -1,7 +1,7 @@
 ---
 name: sl-multica
-description: This skill should be used when the user asks to "delegate this task to Multica", "hand this to a Multica agent", "create a Multica issue for agent <name>", "continue MUL-123", or invokes "/sl-multica" (optionally with a mode word and the task text, e.g. "/sl-multica auto …" or "/sl-multica proxy …", or with an issue key to resume, e.g. "/sl-multica MUL-123"). Hands a development task to an AI agent in Multica from a dictated text, in a NEW Rex terminal session — a local Codex (the default, or Claude Code when asked) there turns the text into a proper issue, creates it, waits for the agent, answers its questions and reports the result. Three modes — ask (the default, you confirm the issue and every answer), auto (no confirmations, the Multica agent decides on its own), proxy (the local agent answers for you from the task, the thread and the code). Uses only the official `multica` CLI and `rex`. NOT for administering Multica (agents, runtimes, members) or bulk triage.
-version: 0.1.1
+description: This skill should be used when the user asks to "delegate this task to Multica", "hand this to a Multica agent", "create a Multica issue for agent <name>", "continue MUL-123", or invokes "/sl-multica" (optionally with a mode word and the task text, e.g. "/sl-multica auto …" or "/sl-multica proxy …", or with an issue key to resume, e.g. "/sl-multica MUL-123"). Hands a development task to an AI agent in Multica from a dictated text, in a NEW Rex terminal session — a local Codex (the default, or Claude Code when asked) there turns the text into a proper issue, creates it, waits for the agent, answers its questions and reports the result. Three modes — ask (the default, you confirm the issue and every answer), auto (no confirmations, the Multica agent decides on its own), proxy (the local agent answers for you from the task, the thread and the code). A workspace, project or assignee the message does not name is taken from what the agent's memory or global instructions say about Multica. Uses only the official `multica` CLI and `rex`. NOT for administering Multica (agents, runtimes, members) or bulk triage.
+version: 0.2.0
 targets:
   - claude-code
   - codex
@@ -23,7 +23,7 @@ This file has two parts:
 - **Launch** runs in the user's session when they type `/sl-multica …`. It only opens the new session.
 - **Driver** runs in that new session. Launch starts it with `rex new … -- <driver> "<prompt>"` (Codex by
   default, Claude Code when the user asks for it), where the prompt tells it to read this file and follow its Driver section, and gives
-  the task folder, mode, assignee, repo and project.
+  the task folder, mode, workspace, assignee, project and repo.
 
 ## Modes
 
@@ -48,11 +48,15 @@ follow, check or touch the new session afterwards: it drives and watches the tas
    - `claude` or `codex` → the driver. Default `codex`:
      Claude Code drives only when the user asks for it. Read it as a launch word, like the mode;
      a task text that is about one of these tools does not pick the driver.
-   - "agent: <name>" naming a Multica agent → assignee.
+   - "agent: <name>" / "assignee: <name>" naming a Multica agent → assignee.
+   - "project: <name>" → project. "workspace: <slug>" → workspace.
    - "repo: <path>" / a folder the task is about → repo (must exist).
      No repo: fine for `ask`/`auto`; for `proxy` say in one line that answers cannot rest on code.
-   - "project: <name>" → project.
    - The rest is the task text. Keep it VERBATIM (it is dictated; the driver formats it).
+   - Workspace, project or assignee still unnamed: take what your memory or instructions (e.g. a
+     global AGENTS.md or CLAUDE.md) say about the user's usual Multica workspace, project or agent,
+     if they say anything, and mark that value `(from memory)`. Never guess one, and run no
+     `multica` command to check it: the driver resolves and checks every name.
 2. **Task folder** `<state>` (absolute paths everywhere, no `~` inside quotes):
    - New task: `$HOME/.skillsland/multica/tasks/<label>`, where `<label>` is a short Latin slug of the
      task plus the date, e.g. `csv-stream-1205` (taken: add `-2`). Write the task text VERBATIM to
@@ -61,8 +65,9 @@ follow, check or touch the new session afterwards: it drives and watches the tas
      `# MUL-123:` (grep `$HOME/.skillsland/multica/tasks/*/brief.md`); none → `.../tasks/MUL-123`.
      `<label>` = `MUL-123`. If the user said more than "continue", write it to `<state>/request.md`.
 3. **Prompt** for the new session, one line:
-   `You drive a Multica task. Read <skill_dir>/SKILL.md and follow its Driver section. Task folder: <state>. Mode: <ask|auto|proxy>. Assignee: <name|none>. Repo: <path|none>. Project: <name|none>.`
-   No double quotes inside it (it goes into a double-quoted shell argument).
+   `You drive a Multica task. Read <skill_dir>/SKILL.md and follow its Driver section. Task folder: <state>. Mode: <ask|auto|proxy>. Workspace: <slug|none>. Assignee: <name|none>. Project: <name|none>. Repo: <path|none>.`
+   A value taken from memory gets ` (from memory)` after it, e.g. `Project: Platform (from memory).`
+   No double quotes inside it, values included (it goes into a double-quoted shell argument).
    Resume: add `Issue: MUL-123.` `<skill_dir>` is the folder of this file.
 4. **Open** the session in `<cwd>` = the repo, else `$HOME/.skillsland/multica` (a stable folder, so
    Claude Code asks "trust this folder?" once, not on every launch):
@@ -113,8 +118,11 @@ or a top-level comment on an issue assigned to it, starts a new run that usually
 - `<skill_dir>`: the folder of this SKILL.md (from the launch prompt). `<state>`: the task folder
   from the launch prompt. Always use them as ABSOLUTE paths: the permission allowlist matches
   `python3 <skill_dir>/scripts/mc_await.py` exactly.
-- The launch prompt gives `mode`, assignee, repo, project and, on a resume, the key. Where it names
-  a value it wins over `brief.md`.
+- The launch prompt gives `mode`, workspace, assignee, project, repo and, on a resume, the key.
+  Where it names a value it wins over `brief.md`; on a resume the workspace is the exception (D0).
+- `<ws>`: the workspace UUID, found in D0. Pass `--workspace-id <ws>` to EVERY `multica` command and
+  every `mc_await.py` call of this session, the ones quoted in this file and in the references
+  included: the CLI's own default workspace may change while the task runs.
 - `<state>/task.md`: the user's dictated text (absent on a resume by key).
 - `<state>/request.md`: on a resume, what the user asked for now (optional).
 - You write: `issue.md` (the description), `issue.txt` (line 1 identifier, line 2 uuid, line 3 link),
@@ -123,7 +131,9 @@ or a top-level comment on an issue assigned to it, starts a new run that usually
   ```
   # MUL-123: <title>
   - issue: <uuid>
-  - server: <server url>, workspace: <slug>
+  - server: <server url>
+  - workspace: <slug> (<uuid>)
+  - project: <title> (<uuid>), or none
   - assignee: <agent name> (<uuid>)
   - mode: ask, max_turns: 8
   - repo: <path or none>
@@ -151,8 +161,8 @@ or a top-level comment on an issue assigned to it, starts a new run that usually
 Write the text to a file with your file tool, then pipe it (works with any quotes and newlines):
 ```
 cat <state>/issue.md | multica issue create --title "<title>" --description-stdin \
-  --assignee-id <agent-uuid> [--project <id>] [--priority <p>] --output json
-cat <state>/replies/003.md | multica issue comment add <issue-uuid> --parent <comment-id> --content-stdin --output json
+  --assignee-id <agent-uuid> [--project <project-uuid>] [--priority <p>] --workspace-id <ws> --output json
+cat <state>/replies/003.md | multica issue comment add <issue-uuid> --parent <comment-id> --content-stdin --workspace-id <ws> --output json
 ```
 Never start a comment with `/note`; never include `@all` or any `mention://member/…` link (they stop
 the agent from being woken); never include secrets.
@@ -160,16 +170,31 @@ the agent from being woken); never include secrets.
 ## D0: Preflight
 Commands and JSON fields: `references/cli-usage.md`.
 1. Take the values from the launch prompt and read `task.md`. If `brief.md` exists, or the prompt
-   names a key ("Issue: MUL-123"), go to "Resume" after this preflight.
+   names a key ("Issue: MUL-123"), this is a resume: settle only the workspace (steps 2–5; the one
+   in `brief.md` comes before every other source: take its UUID, or resolve its slug as in step 5),
+   then go to "Resume". The issue already has its project and assignee.
 2. `command -v multica` missing: STOP and tell the user to install and log in
    (`brew install multica-ai/tap/multica`, then `multica login`).
-3. `multica user profile get --output json` → `me` = `.id`.
-   `multica workspace get --output json` → `slug`. `multica config show` → `app_url`.
-4. Assignee: the name from the launch prompt or the task text, matched in
-   `multica agent list --output json`. Nothing named: the only agent whose runtime is `online`
-   (`multica runtime list --output json`). Several fit, or none: ask the user, in EVERY mode (it
-   chooses who works, it is not an answer to the agent). Warn if its runtime is not `online`.
-5. One line: `Multica: <user> @ <server>, workspace <slug>, assignee <agent> (<provider>, <status>), mode <mode>.`
+3. `multica user profile get --output json` → `me` = `.id`. `multica config show` → `app_url`.
+4. Workspace, assignee and project, each by the first that names it: the user (a prompt value without
+   `(from memory)`, or the task text); a `(from memory)` value in the prompt; what your own memory or
+   instructions say about the user's usual Multica workspace, project or agent (count it as from
+   memory too). Never guess one. These are names: resolve each in steps 5–7. A name from memory that
+   does not resolve: say so and ask the user, in EVERY mode; never fall back silently.
+5. Workspace: named → `multica workspace get <name> --output json` (takes a UUID, slug or UUID
+   prefix; failing that, match `.name` or `.slug` in `multica workspace list --output json`, case
+   ignored). Not named → `multica workspace get --output json` (the CLI's default). Either way
+   `<ws>` = `.id`, `slug` = `.slug`.
+6. Assignee: the name, matched in `multica agent list --output json`. Nothing named: the only agent
+   whose runtime is `online` (`multica runtime list --output json`). Several fit, or none: ask the
+   user, in EVERY mode (it chooses who works, it is not an answer to the agent). Warn if its runtime
+   is not `online`.
+7. Project: named → `multica project list --search "<name>" --output json` (a JSON array): the one
+   whose `title` equals the name, case ignored, else the only partial match; none or several: ask the
+   user, in EVERY mode (it chooses where the issue goes). Keep its `id`: `issue create --project`
+   takes the UUID, never the title. Not named → no project.
+8. One line: `Multica: <user> @ <server>, workspace <slug>, project <title|none>, assignee <agent> (<provider>, <status>), mode <mode>.`
+   Name the values that came from memory, e.g. `(workspace, project and assignee from memory)`.
 
 ## D1: Draft the issue
 In the user's language, headings and fixed lines included. Title: short, imperative. Description (Markdown), only facts from the text,
@@ -187,7 +212,8 @@ the repo (read it when `repo` is set and the text names files or behaviour) and 
     shared environments, force-push, production, secrets and access): skip it and note it in the final comment."
 
 Write it to `<state>/issue.md`.
-- `ask`: show title and description, then ask: "Send" / "Edit" (the user says what) /
+- `ask`: show `Project: <title|none> · Assignee: <agent>` above the title and description, then ask:
+  "Send" / "Edit" (the user says what, project and assignee included: resolve a new name as in D0) /
   "Cancel". Loop until sent or cancelled (cancel: write `report.md` "cancelled", stop).
 - `auto`, `proxy`: no confirmation.
 
@@ -206,7 +232,7 @@ Full detail: `references/reply-loop.md`. Each iteration:
 1. Re-read the mode from the user's latest message in THIS session: "switch to auto" → `auto`;
    "answer for me" / "switch to proxy" → `proxy`; "let me approve" / "switch to ask" → `ask` (match
    the meaning, in any language). It takes effect now; add a line to "Standing instructions".
-2. Wait: `python3 <skill_dir>/scripts/mc_await.py --issue <id> --cursor <cursor> --me <me> --last-status <last_status> --timeout <T>`.
+2. Wait: `python3 <skill_dir>/scripts/mc_await.py --issue <id> --cursor <cursor> --me <me> --last-status <last_status> --workspace-id <ws> --timeout <T>`.
 3. `"ok": false` → act on `error.code` (`references/cli-usage.md`); never loop blindly.
 4. Always `cursor = result.cursor`, `last_status = result.issue.status`.
 5. By `result.reason`:
@@ -279,11 +305,12 @@ review. Not done: end with the resume hint.
 
 ## Resume
 Typically after this session or its predecessor died. Never answer twice.
-1. Preflight (D0).
+1. Preflight (D0, the resume steps).
 2. Read `brief.md` and `issue.txt`. No brief (only a key in the prompt, the issue made elsewhere):
-   `multica issue get <key> --output json`, take the mode from the prompt, write `issue.txt` and
-   `brief.md`. Rename the Rex session to the key either way.
-3. Snapshot: `python3 <skill_dir>/scripts/mc_await.py --issue <id> --me <me> --timeout 0` (no
+   `multica issue get <key> --output json`, take the mode from the prompt and the assignee and
+   project from the issue (`assignee_id`, `project_id`), write `issue.txt` and `brief.md`. Not found (exit 4): it may live in another workspace; name the one you looked in and
+   ask. Rename the Rex session to the key either way.
+3. Snapshot: `python3 <skill_dir>/scripts/mc_await.py --issue <id> --me <me> --workspace-id <ws> --timeout 0` (no
    cursor: the whole history). `turns = self_comment_count`, `kicks = 0`.
 4. One line on where things stand, then the first match:
    - `stuck` set → kick (`run_stuck`).
