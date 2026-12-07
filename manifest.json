@@ -38,7 +38,7 @@
     {
       "name": "sl-multica",
       "path": "skills/sl-multica",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Hand a development task to an AI agent in Multica from a dictated text, in a new Rex terminal session: a local Codex (the default, or Claude Code when asked) turns the text into a proper issue, creates it, waits for the agent, answers its questions and reports the result. Three modes: ask (you confirm the issue and every answer), auto (no confirmations, the agent decides on its own), proxy (the local agent answers for you from the task, the thread and the code). Recovers stalled runs on its own and always escalates secrets, irreversible actions and unsettled decisions. Uses only the official multica CLI and rex.",
       "targets": ["claude-code", "codex"],
       "tags": ["multica", "delegation", "agents", "rex", "automation"]
