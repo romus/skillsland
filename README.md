@@ -143,7 +143,10 @@ scripts/validate-manifest.mjs  # CI validator (no deps)
    ---
    ```
    The `description` **must include trigger phrases** — that's how the agent
-   decides when to load the skill.
+   decides when to load the skill. Keep it a single unquoted line without
+   `: ` or ` #` in it: strict YAML parsers (including `npx skills`) reject the
+   first and treat the second as a comment, so the skill is skipped on install
+   or its description gets cut. The validator flags both.
 
 2. Add bundled resources alongside SKILL.md as needed
    (`scripts/`, `references/`, `assets/`, `examples/`).

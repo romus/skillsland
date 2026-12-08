@@ -25,6 +25,8 @@ Runs in the GitHub Actions CI on every push to `main` and every PR (`.github/wor
 - For every manifest entry: the `path` must exist on disk, contain a `SKILL.md`, and the SKILL.md's YAML frontmatter `name` and `version` **must equal** the manifest entry's `name` and `version`. Bumping a skill version means editing both files in lock-step.
 - For every directory under `skills/`: it must appear in `manifest.json`. An orphan directory fails CI.
 
+The validator's own frontmatter parser is lenient, but `npx skills` parses SKILL.md frontmatter with a strict YAML parser and **skips** a skill whose frontmatter fails to parse (`SKILLS_SKILL_SKIPPED … Nested mappings are not allowed in compact mappings`). So the validator also lints unquoted values: a `description` (or any other plain value) must not contain `: ` (strict YAML rejects it) or ` #` (YAML cuts the rest off as a comment). Rephrase (`;` or `—` instead of `:`) rather than quoting, to keep the single-line style.
+
 `schema/manifest.schema.json` describes the manifest shape (referenced via `$schema` for editor hints); the validator itself doesn't use it — it does its own structural checks plus the frontmatter cross-check the schema can't express.
 
 What the validator does **not** check: `README.md`'s **Available skills** tables (near the top — one per thematic group: Development, Architecture, Research) and its **Repo layout** block are maintained by hand. Adding, renaming, or re-describing a skill means updating those tables in lock-step too — there's a `<!-- Keep these tables in sync with manifest.json -->` marker above them, but nothing in CI enforces it, so a stale table ships silently.

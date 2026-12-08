@@ -22,7 +22,7 @@
     {
       "name": "sl-deepen-architecture",
       "path": "skills/sl-deepen-architecture",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Study the resting codebase and propose up to 3–4 high-leverage architecture improvements grounded in deep-module design (locality & leverage); rank by strength and deliver them either as a self-contained HTML proposal report (Files / Problem / Solution / Benefits / Before-After SVG / strength badge) saved to .skillsland/deepen-architecture/, or as plain text with ASCII diagrams in the chat. Read-only on code — proposes, does not implement.",
       "targets": ["claude-code", "codex"],
       "tags": ["architecture", "design", "refactoring", "quality", "report"]
@@ -38,7 +38,7 @@
     {
       "name": "sl-multica",
       "path": "skills/sl-multica",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "description": "Hand a development task to an AI agent in Multica from a dictated text, in a new Rex terminal session: a local Codex (the default, or Claude Code when asked) turns the text into a proper issue, creates it, waits for the agent, answers its questions and reports the result. Three modes: ask (you confirm the issue and every answer), auto (no confirmations, the agent decides on its own), proxy (the local agent answers for you from the task, the thread and the code). Workspace, project and assignee default to what the agent's memory says about Multica. An optional Jira issue link binds the issue to Jira: a line in the description plus the metadata jira.key and jira.url, set before the agent starts. Recovers stalled runs on its own and always escalates secrets, irreversible actions and unsettled decisions. Uses only the official multica CLI and rex.",
       "targets": ["claude-code", "codex"],
       "tags": ["multica", "delegation", "agents", "rex", "automation"]
