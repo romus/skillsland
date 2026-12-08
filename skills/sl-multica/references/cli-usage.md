@@ -58,8 +58,13 @@ multica issue usage <id> --output json               # token totals across all r
   `--search` keeps projects whose title contains the text (case ignored); archived projects are
   left out. Creating an issue in an archived project fails with the `multica project restore` command.
 - The issue object: `id`, `identifier` (e.g. `MUL-123`), `number`, `title`, `description`,
-  `status`, `status_category`, `priority`, `assignee_type`, `assignee_id`, `project_id`, `created_at`,
-  `updated_at`, ...
+  `status`, `status_category`, `priority`, `assignee_type`, `assignee_id`, `project_id`, `metadata`,
+  `created_at`, `updated_at`, ...
+- `issue create` has no `--no-start`. To set something up before the agent's first run, create the
+  issue without an assignee, then `multica issue assign <id> --to-id <agent-uuid> --output json`:
+  that assignment starts the run. When a write starts no run, the CLI prints
+  `no run started: <reason>` to stderr (e.g. backlog status, runtime offline); the JSON carries
+  `run_outcome` = `{"status": "queued" | "coalesced" | "deferred" | "blocked", "reason_code"}`.
 - `<id>` accepts the UUID or the key (`MUL-123`). A key costs an extra lookup request on every call
   and a full UUID does not, so use the UUID in commands and show the key to the user. mc_await
   switches to the UUID by itself.
@@ -69,6 +74,22 @@ multica issue usage <id> --output json               # token totals across all r
 - `--description-file` / `--content-file` must be inside the current directory (otherwise add
   `--allow-external-file`). Prefer stdin.
 - Web link: `<app_url>/<workspace-slug>/issues/<identifier>`.
+
+## Issue metadata
+A flat key-value map on each issue. Agents read it when a run starts (`metadata list`).
+```
+multica issue metadata list <id> --output json                  # {"jira.key": "ABC-123", ...}
+multica issue metadata get <id> --key <k> --output json
+multica issue metadata set <id> --key <k> --value <v> [--type string|number|bool] --output json
+multica issue metadata delete <id> --key <k> --output json
+```
+- Keys match `^[a-zA-Z_][a-zA-Z0-9_.-]{0,63}$` (`jira.key`, `jira.url` are fine). Values are
+  primitives only (string, number, bool); at most 50 keys and 8 KB per issue.
+- Without `--type` the value is JSON-sniffed (`42` becomes a number, `true` a bool). Pass
+  `--type string` for keys and URLs.
+- `set` is a PUT: setting the same value again changes nothing.
+- A server older than the metadata feature answers 404. `metadata list` then prints `{}`; `set`
+  fails.
 
 ## Comments
 ```
