@@ -33,14 +33,42 @@ if (!Array.isArray(manifest.skills)) {
   fail("manifest.json: `skills` must be an array");
 }
 
-// --- parse a SKILL.md frontmatter block ------------------------------------
-function parseFrontmatter(text) {
+// --- extract the YAML frontmatter block of a SKILL.md -----------------------
+function frontmatterBlock(text) {
   if (!text.startsWith("---\n") && !text.startsWith("---\r\n")) {
     return null;
   }
   const end = text.indexOf("\n---", 4);
   if (end < 0) return null;
-  const block = text.slice(4, end);
+  return text.slice(4, end);
+}
+
+// --- lint unquoted values against strict YAML -------------------------------
+// `npx skills` (and the agent runtimes) parse frontmatter with a real YAML
+// parser; the hand-rolled parser below is lenient and would let these through.
+// In a plain (unquoted) scalar, ": " starts a nested mapping, which strict
+// parsers reject (the skill is skipped on install), and " #" starts a comment,
+// which silently truncates the value.
+function lintFrontmatter(block) {
+  const problems = [];
+  for (const line of block.split(/\r?\n/)) {
+    const kv = line.match(/^([A-Za-z][\w-]*):[ \t]+(.+)$/);
+    if (!kv) continue;
+    const [, key, raw] = kv;
+    const value = raw.trim();
+    if (/^["'[{|>]/.test(value)) continue; // quoted, flow or block scalar
+    if (/:(\s|$)/.test(value)) {
+      problems.push(`\`${key}\`: unquoted value contains ": " — strict YAML parsers (npx skills) reject it; rephrase or quote the value`);
+    }
+    if (/\s#/.test(value)) {
+      problems.push(`\`${key}\`: unquoted value contains " #" — YAML cuts the rest off as a comment; rephrase or quote the value`);
+    }
+  }
+  return problems;
+}
+
+// --- parse a SKILL.md frontmatter block ------------------------------------
+function parseFrontmatter(block) {
   const out = {};
   let currentKey = null;
   for (const rawLine of block.split(/\r?\n/)) {
@@ -109,11 +137,13 @@ for (const entry of manifest.skills ?? []) {
     continue;
   }
 
-  const fm = parseFrontmatter(readFileSync(skillMdPath, "utf8"));
-  if (!fm) {
+  const block = frontmatterBlock(readFileSync(skillMdPath, "utf8"));
+  if (block === null) {
     fail(`${label}: SKILL.md has no YAML frontmatter`);
     continue;
   }
+  for (const p of lintFrontmatter(block)) fail(`${label}: SKILL.md frontmatter ${p}`);
+  const fm = parseFrontmatter(block);
 
   for (const k of REQUIRED_FRONTMATTER) {
     if (!fm[k]) fail(`${label}: SKILL.md missing required frontmatter \`${k}\``);
