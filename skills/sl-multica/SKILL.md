@@ -1,7 +1,7 @@
 ---
 name: sl-multica
-description: This skill should be used when the user asks to "delegate this task to Multica", "hand this to a Multica agent", "create a Multica issue for agent <name>", "continue MUL-123", or invokes "/sl-multica" (optionally with a mode word and the task text, e.g. "/sl-multica auto …" or "/sl-multica proxy …", or with an issue key to resume, e.g. "/sl-multica MUL-123"). Hands a development task to an AI agent in Multica from a dictated text, in a NEW Rex terminal session — a local Codex (the default, or Claude Code when asked) there turns the text into a proper issue, creates it, waits for the agent, answers its questions and reports the result. Three modes — ask (the default, you confirm the issue and every answer), auto (no confirmations, the Multica agent decides on its own), proxy (the local agent answers for you from the task, the thread and the code). A workspace, project or assignee the message does not name is taken from what the agent's memory or global instructions say about Multica. Uses only the official `multica` CLI and `rex`. NOT for administering Multica (agents, runtimes, members) or bulk triage.
-version: 0.2.0
+description: This skill should be used when the user asks to "delegate this task to Multica", "hand this to a Multica agent", "create a Multica issue for agent <name>", "create a Multica issue and link it to Jira <url>", "continue MUL-123", or invokes "/sl-multica" (optionally with a mode word and the task text, e.g. "/sl-multica auto …" or "/sl-multica proxy …", or with an issue key to resume, e.g. "/sl-multica MUL-123"). Hands a development task to an AI agent in Multica from a dictated text, in a NEW Rex terminal session — a local Codex (the default, or Claude Code when asked) there turns the text into a proper issue, creates it, waits for the agent, answers its questions and reports the result. Three modes — ask (the default, you confirm the issue and every answer), auto (no confirmations, the Multica agent decides on its own), proxy (the local agent answers for you from the task, the thread and the code). A workspace, project or assignee the message does not name is taken from what the agent's memory or global instructions say about Multica. An optional Jira issue link binds the issue to Jira: the link goes on a line of the description and into the issue metadata `jira.key` and `jira.url` before the agent starts; no link, no binding. Uses only the official `multica` CLI and `rex`. NOT for administering Multica (agents, runtimes, members) or bulk triage.
+version: 0.3.0
 targets:
   - claude-code
   - codex
@@ -23,7 +23,7 @@ This file has two parts:
 - **Launch** runs in the user's session when they type `/sl-multica …`. It only opens the new session.
 - **Driver** runs in that new session. Launch starts it with `rex new … -- <driver> "<prompt>"` (Codex by
   default, Claude Code when the user asks for it), where the prompt tells it to read this file and follow its Driver section, and gives
-  the task folder, mode, workspace, assignee, project and repo.
+  the task folder, mode, workspace, assignee, project, repo and Jira link.
 
 ## Modes
 
@@ -52,6 +52,10 @@ follow, check or touch the new session afterwards: it drives and watches the tas
    - "project: <name>" → project. "workspace: <slug>" → workspace.
    - "repo: <path>" / a folder the task is about → repo (must exist).
      No repo: fine for `ask`/`auto`; for `proxy` say in one line that answers cannot rest on code.
+   - "jira: <url>", or a Jira issue URL the message asks to link the issue to (e.g. "link it to
+     Jira https://acme.atlassian.net/browse/ABC-123") → jira. A Jira URL cited only as background
+     stays in the task text and links nothing. Only a full URL counts: a bare key gives no URL, and
+     `/sl-multica ABC-123` means resume. No link → `none`: the issue is not bound to Jira.
    - The rest is the task text. Keep it VERBATIM (it is dictated; the driver formats it).
    - Workspace, project or assignee still unnamed: take what your memory or instructions (e.g. a
      global AGENTS.md or CLAUDE.md) say about the user's usual Multica workspace, project or agent,
@@ -65,7 +69,7 @@ follow, check or touch the new session afterwards: it drives and watches the tas
      `# MUL-123:` (grep `$HOME/.skillsland/multica/tasks/*/brief.md`); none → `.../tasks/MUL-123`.
      `<label>` = `MUL-123`. If the user said more than "continue", write it to `<state>/request.md`.
 3. **Prompt** for the new session, one line:
-   `You drive a Multica task. Read <skill_dir>/SKILL.md and follow its Driver section. Task folder: <state>. Mode: <ask|auto|proxy>. Workspace: <slug|none>. Assignee: <name|none>. Project: <name|none>. Repo: <path|none>.`
+   `You drive a Multica task. Read <skill_dir>/SKILL.md and follow its Driver section. Task folder: <state>. Mode: <ask|auto|proxy>. Workspace: <slug|none>. Assignee: <name|none>. Project: <name|none>. Repo: <path|none>. Jira: <url|none>.`
    A value taken from memory gets ` (from memory)` after it, e.g. `Project: Platform (from memory).`
    No double quotes inside it, values included (it goes into a double-quoted shell argument).
    Resume: add `Issue: MUL-123.` `<skill_dir>` is the folder of this file.
@@ -93,7 +97,7 @@ follow, check or touch the new session afterwards: it drives and watches the tas
    (ignore a failure).
 6. Tell the user ONE line in their language, e.g.
    `Opened Rex session csv-stream-1205 (Codex, mode ask): the issue draft and everything after it will be there.`
-   If step 5 failed in `ask` mode, add "switch to it in the Rex sidebar".
+   With a Jira link, name its key, e.g. `(Codex, mode ask, linked to ABC-123)`. If step 5 failed in `ask` mode, add "switch to it in the Rex sidebar".
 7. **Stop.** End your turn: the skill is done in this session. Do NOT, now or later in this session:
    - read, capture or wait on the new session's output (no `rex` reads or waits on it);
    - poll it or check that the driver started;
@@ -118,7 +122,8 @@ or a top-level comment on an issue assigned to it, starts a new run that usually
 - `<skill_dir>`: the folder of this SKILL.md (from the launch prompt). `<state>`: the task folder
   from the launch prompt. Always use them as ABSOLUTE paths: the permission allowlist matches
   `python3 <skill_dir>/scripts/mc_await.py` exactly.
-- The launch prompt gives `mode`, workspace, assignee, project, repo and, on a resume, the key.
+- The launch prompt gives `mode`, workspace, assignee, project, repo, the Jira link and, on a
+  resume, the key.
   Where it names a value it wins over `brief.md`; on a resume the workspace is the exception (D0).
 - `<ws>`: the workspace UUID, found in D0. Pass `--workspace-id <ws>` to EVERY `multica` command and
   every `mc_await.py` call of this session, the ones quoted in this file and in the references
@@ -135,6 +140,7 @@ or a top-level comment on an issue assigned to it, starts a new run that usually
   - workspace: <slug> (<uuid>)
   - project: <title> (<uuid>), or none
   - assignee: <agent name> (<uuid>)
+  - jira: <KEY> (<url>), or none
   - mode: ask, max_turns: 8
   - repo: <path or none>
   - created: <YYYY-MM-DD>
@@ -162,6 +168,7 @@ Write the text to a file with your file tool, then pipe it (works with any quote
 ```
 cat <state>/issue.md | multica issue create --title "<title>" --description-stdin \
   --assignee-id <agent-uuid> [--project <project-uuid>] [--priority <p>] --workspace-id <ws> --output json
+# with a Jira link: the same, without --assignee-id (D2 assigns after the metadata is set)
 cat <state>/replies/003.md | multica issue comment add <issue-uuid> --parent <comment-id> --content-stdin --workspace-id <ws> --output json
 ```
 Never start a comment with `/note`; never include `@all` or any `mention://member/…` link (they stop
@@ -193,12 +200,16 @@ Commands and JSON fields: `references/cli-usage.md`.
    whose `title` equals the name, case ignored, else the only partial match; none or several: ask the
    user, in EVERY mode (it chooses where the issue goes). Keep its `id`: `issue create --project`
    takes the UUID, never the title. Not named → no project.
-8. One line: `Multica: <user> @ <server>, workspace <slug>, project <title|none>, assignee <agent> (<provider>, <status>), mode <mode>.`
+8. Jira: `none` → no binding, skip it everywhere below. A URL → the key is the segment after
+   `/browse/`, else the `selectedIssue=` query value, else the last `[A-Z][A-Z0-9_]*-[0-9]+` in the
+   URL. No key found: ask the user, in EVERY mode (it decides what the issue is bound to).
+9. One line: `Multica: <user> @ <server>, workspace <slug>, project <title|none>, assignee <agent> (<provider>, <status>), jira <KEY|none>, mode <mode>.`
    Name the values that came from memory, e.g. `(workspace, project and assignee from memory)`.
 
 ## D1: Draft the issue
 In the user's language, headings and fixed lines included. Title: short, imperative. Description (Markdown), only facts from the text,
 the repo (read it when `repo` is set and the text names files or behaviour) and the user:
+- With a Jira link, the first line: `Jira: [<KEY>](<url>)` (not repeated under Context).
 - **Goal**: what to achieve.
 - **Context**: repo, branch, links, what exists; open points as one-line questions.
 - **Decision**: if the text already picks one.
@@ -212,8 +223,9 @@ the repo (read it when `repo` is set and the text names files or behaviour) and 
     shared environments, force-push, production, secrets and access): skip it and note it in the final comment."
 
 Write it to `<state>/issue.md`.
-- `ask`: show `Project: <title|none> · Assignee: <agent>` above the title and description, then ask:
-  "Send" / "Edit" (the user says what, project and assignee included: resolve a new name as in D0) /
+- `ask`: show `Project: <title|none> · Assignee: <agent> · Jira: <KEY|none>` above the title and
+  description, then ask: "Send" / "Edit" (the user says what, project, assignee and Jira link
+  included: resolve a new value as in D0) /
   "Cancel". Loop until sent or cancelled (cancel: write `report.md` "cancelled", stop).
 - `auto`, `proxy`: no confirmation.
 
@@ -222,9 +234,17 @@ Write it to `<state>/issue.md`.
   `<app_url>/<slug>/issues/<identifier>`. Use the UUID in every later command.
 - Write `issue.txt` and `brief.md`. Rename this Rex session: `rex session rename "<identifier>"`
   (ignore a failure).
+- With a Jira link (the issue was created unassigned, so no run has started yet):
+  1. Bind it:
+     `multica issue metadata set <id> --key jira.key --value <KEY> --type string --workspace-id <ws> --output json`,
+     then the same with `--key jira.url --value <url>`. A failure (an older server answers 404):
+     one line, go on (the link is in the description) and note it in the report.
+  2. Start the executor: `multica issue assign <id> --to-id <agent-uuid> --workspace-id <ws> --output json`.
+     If it prints `no run started: …`, show that reason.
 - `multica issue runs <id> --active --output json` must be non-empty; if empty, warn (no runtime or
   no permission) and ask how to proceed.
-- One line: `MUL-123 created → <link>. Driving it in mode <mode>.`
+- One line: `MUL-123 created → <link>. Driving it in mode <mode>.` With a Jira link:
+  `MUL-123 created → <link>, linked to ABC-123. Driving it in mode <mode>.`
 - Loop state: `cursor = created_at`, `last_status = status`, `turns = 0`, `kicks = 0`.
 
 ## D3: The loop
@@ -287,6 +307,7 @@ three timeouts in a row with nothing in flight and nothing new; the user says st
 
 Report in plain text and write the same to `<state>/report.md`:
 - the link, final status, the agent's last comment in two lines;
+- the Jira key, if linked, and whether setting its metadata failed;
 - PRs: `multica issue pull-requests <id> --output json`; usage: `multica issue usage <id> --output json`;
 - in `auto`/`proxy`: every answer you posted on the user's behalf (from `replies/`), one line each;
 - open questions and anything the agent marked as skipped.
@@ -307,12 +328,16 @@ review. Not done: end with the resume hint.
 Typically after this session or its predecessor died. Never answer twice.
 1. Preflight (D0, the resume steps).
 2. Read `brief.md` and `issue.txt`. No brief (only a key in the prompt, the issue made elsewhere):
-   `multica issue get <key> --output json`, take the mode from the prompt and the assignee and
-   project from the issue (`assignee_id`, `project_id`), write `issue.txt` and `brief.md`. Not found (exit 4): it may live in another workspace; name the one you looked in and
+   `multica issue get <key> --output json`, take the mode from the prompt, the assignee and
+   project from the issue (`assignee_id`, `project_id`) and the Jira link from its `metadata`
+   (`jira.key`, `jira.url`; absent → none), write `issue.txt` and `brief.md`. Not found (exit 4): it may live in another workspace; name the one you looked in and
    ask. Rename the Rex session to the key either way.
 3. Snapshot: `python3 <skill_dir>/scripts/mc_await.py --issue <id> --me <me> --workspace-id <ws> --timeout 0` (no
    cursor: the whole history). `turns = self_comment_count`, `kicks = 0`.
 4. One line on where things stand, then the first match:
+   - `brief.md` has a Jira link and names an assignee, the issue has none and `latest_run` is
+     null → D2 stopped before the executor started: finish its Jira steps (setting the metadata
+     again is harmless), then continue D3.
    - `stuck` set → kick (`run_stuck`).
    - `active_runs` non-empty → a turn is running: continue D3 with `cursor = result.seen_cursor`.
    - the newest agent item in `new_comments` is newer than `last_self_comment` (or there is none) →
@@ -330,5 +355,6 @@ Typically after this session or its predecessor died. Never answer twice.
 ## Hard rules
 - Multica only through the `multica` CLI and `mc_await.py`; text only through files piped to stdin.
 - Never print or log tokens; never paste secrets into comments or files.
-- Do not change the issue's status or assignee unless the user asked.
+- Do not change the issue's status or assignee unless the user asked. D2's assignment after the
+  Jira metadata is part of creating the issue, not a change.
 - The escalation list holds in every mode; when in doubt, ask the user.

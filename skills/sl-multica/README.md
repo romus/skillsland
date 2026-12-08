@@ -15,6 +15,7 @@ One task = one Rex session = one local agent that drives it.
 /sl-multica add streaming CSV export to reports, repo: ~/work/reports
 /sl-multica auto fix the flaky test in billing, agent: Backend
 /sl-multica proxy claude move the config to YAML, project: Platform
+/sl-multica add the export endpoint, link it to Jira https://acme.atlassian.net/browse/REP-42
 /sl-multica MUL-123 continue           # resume a task after the session died
 /sl-multica MUL-123 send back with changes: drop the new endpoint
 delegate this to Multica: …            # natural language works too
@@ -30,6 +31,7 @@ Everything after the options is the task text; it is passed on verbatim.
 | `agent: <name>` | The Multica agent to assign. Default: from memory, else the only agent with an online runtime; otherwise you are asked. |
 | `project: <name>` | The Multica project for the issue, by its title. Default: from memory, else none. |
 | `repo: <path>` | The repo the task is about. The session opens there and answers can rest on its code. |
+| `jira: <url>` or "link it to Jira <url>" | The Jira issue to bind to. Default: none, no binding. See below. |
 | `MUL-123` | Resume that issue instead of creating a new one. |
 
 ## Defaults from memory
@@ -49,6 +51,21 @@ then the driver's memory, then the fallbacks in the table above. The driver reso
 every run and says which values came from memory; a name it cannot find is asked about, never
 replaced silently. The `ask` draft shows the project and the agent, so you can change them before
 sending. If you only ever use one workspace, `multica workspace switch <slug>` is enough for it.
+
+## Linking a Jira issue
+
+Give the full link to a Jira issue (`…/browse/ABC-123`, or a board link with `selectedIssue=ABC-123`).
+The driver then:
+
+1. puts the link as the first line of the issue description: `Jira: [ABC-123](<url>)`;
+2. creates the issue without an assignee, so the agent does not start yet;
+3. fills the issue metadata `jira.key` = `ABC-123` and `jira.url` = the link;
+4. assigns the agent, which starts the executor: its first run already sees the metadata.
+
+A bare key (`ABC-123`) is not enough: it gives no URL, and `/sl-multica ABC-123` means "resume
+that issue". A Jira link mentioned only as background in the task text binds nothing. If setting
+the metadata fails (an older self-hosted Multica server), the driver says so, still starts the
+agent and notes it in the report: the link is in the description anyway.
 
 ## Modes
 
@@ -75,7 +92,7 @@ and code do not settle, anything it would be guessing.
 | "stop" | Cancels the current run. |
 | "reassign to <name>" | Reassigns the issue. |
 
-At the end you get a report: the link, the final status, the agent's last comment, pull
+At the end you get a report: the link, the Jira key, the final status, the agent's last comment, pull
 requests, token usage, every answer posted on your behalf, and open questions.
 
 ## Requirements
@@ -114,7 +131,7 @@ Each task has a folder under `~/.skillsland/multica/tasks/<label>/`:
 |---|---|
 | `task.md` | Your dictated text, verbatim. |
 | `issue.md`, `issue.txt` | The issue description; its key, UUID and link. |
-| `brief.md` | Server, workspace, project, assignee, mode, plan and standing instructions. Used to resume, always in the workspace recorded here. |
+| `brief.md` | Server, workspace, project, assignee, Jira link, mode, plan and standing instructions. Used to resume, always in the workspace recorded here. |
 | `replies/NNN.md` | Every comment posted to the agent. |
 | `report.md` | The final report. |
 | `request.md` | On a resume: what you asked for now. |
