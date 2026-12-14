@@ -1,6 +1,6 @@
 # sl-overall-review
 
-End-to-end code review of the changes on your current branch against a base branch you pick. The skill runs a fixed set of independent reviewers in parallel (one per concern), consolidates and de-duplicates the findings, and prints a Markdown report in your language that renders in both Claude Code and Codex CLI: the merge verdict first, what changed in plain words, an overview table of the findings, then each finding as intended / actually / why it matters / fix.
+End-to-end code review of the changes on your current branch against a base branch you pick. The skill runs a fixed set of independent reviewers in parallel (one per concern), consolidates and de-duplicates the findings, and prints a Markdown report in your language that renders in both Claude Code and Codex CLI: the merge verdict first, what changed in plain words, an overview table of the findings, then each finding explained through a reproducible example — the problem, a concrete case, what happens now, what should happen, a suggested fix.
 
 It does **not** modify code, run tests, or commit — review and report only. The report ends with a one-line hint of what to reply if you want the blockers fixed.
 
@@ -20,7 +20,7 @@ The skill prompts for the base branch interactively (offers `main`/`master`, cur
 3. **Compute** `git merge-base`, `git diff`, and `git log <base>..HEAD` as shared context, and write down in plain words what the change is for (kept out of the reviewers' briefs so it doesn't anchor them).
 4. **Pick a profile** — explicit argument wins; otherwise auto-detect from the diff (paths, file types, commit messages). Then layer on any matching add-on reviewers (e.g. `migration-safety` when a schema change rides along with app code).
 5. **Run the profile's reviewers (plus any add-ons) in parallel** — one sub-agent per reviewer in Claude Code; same prompt in Codex with a push to split into parallel sub-agents (or sequentially with a clean lens-switch as fallback).
-6. **Consolidate**: re-read each cited location, discard false positives, deduplicate, assign severity (`blocker`/`should fix`/`optional`) and category (bug / improvement), and rewrite each finding as a title plus intended / actually / why it matters / fix.
+6. **Consolidate**: re-read each cited location, reproduce the issue on a concrete case (values that occur in the project, inputs a neighbouring system can really send), discard false positives, deduplicate, assign severity (`blocker`/`should fix`/`optional`) and category (bug / improvement), and rewrite each finding as a title plus its sections — the problem, an example, what happens now, what should happen, a suggested fix.
 7. **Output** the report: verdict → what changed → overview table → findings → closing sentence + fix hint. That's the entire reply.
 
 ## Profiles
@@ -363,48 +363,71 @@ The reply is one Markdown report; it renders in both Claude Code and Codex CLI (
 1. **Verdict** — the first line: merge or not, and how many blockers with their IDs.
 2. **What changed** — two or three sentences in plain words, no jargon or file names, then one line with branch → base, file count and `+/−`.
 3. **Overview table** — one row per finding: ID, severity, reviewer, file and line, the gist in a few words.
-4. **Findings** — **bugs** (`B1`, `B2`, …: the code does something wrong or unsafe in a realistic scenario) and **improvements** (`I1`, `I2`, …: it works, but could be better). Each has a title and four bullets: what the change *intended* here, what the code *actually* does, *why it matters* on a concrete case, and a one-action *fix*.
+4. **Findings** — **bugs** (`B1`, `B2`, …: the code does something wrong or unsafe in a realistic scenario) and **improvements** (`I1`, `I2`, …: it works, but could be better). A finding about wrong behaviour is explained through a reproducible example, in five sections: *the problem* in a sentence or two, a concrete *example* with values that occur in the project, *what happens now* — the actual algorithm step by step, with intermediate values, down to the consequence someone observes — *what should happen* on the same input, and a *suggested fix* with the corrected fragment or a small diff. Small tables, text diagrams and code blocks are used where they make the case easier to follow. A simple finding (style, readability, naming, a missing test or doc) has two sections: the problem and the suggested fix.
 5. **Closing sentence** — is the task solved at its core — and a one-line hint of what to reply to get findings fixed.
 
 Example:
 
-```markdown
+````markdown
 **Don't merge.** 1 blocker: B1
 
 **What changed**
 
-Users could only log in with their email address. Now the login form also accepts a username.
+Delivery was always charged. Now orders from a set amount are delivered for free.
 
-`feat/login → main` · 3 files · +40 −2
+`feat/free-delivery → main` · 3 files · +40 −2
 
 | ID | Severity | Reviewer | Where | Summary |
 |----|----------|----------|-------|---------|
-| B1 | blocker | quality, security-audit | `login.py:42` | Login without a password |
-| I1 | optional | testing | `login.py:40` | No username login test |
+| B1 | blocker | quality, regression | `delivery.py:27` | Threshold order pays delivery |
+| I1 | optional | quality | `delivery.py:12` | Unclear variable name |
 
 ---
 
-### B1 · The name goes into the query as typed · blocker
-`auth/login.py:42` · quality, security-audit
+### B1 · An order for exactly the threshold amount pays for delivery · blocker
+`orders/delivery.py:27` · quality, regression
 
-- **Intended:** Look the user up by the name they typed.
-- **Actually:** The name is pasted into the SQL query as-is.
-- **Why it matters:** Typing `' OR 1=1 --` as the name matches every user, so anyone logs in as the first one — usually the admin.
-- **Fix:** Pass the name as a query parameter instead of pasting it in.
+**The problem:** Delivery becomes free only when the order total is strictly above the threshold. An order for exactly the threshold amount is still charged.
 
-### I1 · Username login has no test · optional
-`auth/login.py:40` · testing
+**Example:** A customer fills a basket worth exactly 50.00. The threshold in `settings.py` is `FREE_DELIVERY_FROM = 50`, and the checkout banner promises "free delivery from 50".
 
-- **Intended:** Usernames work the same as emails.
-- **Actually:** No test logs in with a username.
-- **Why it matters:** A later refactor can drop the username branch and every test stays green.
-- **Fix:** Add a test that logs in with a username.
+| Item | Price |
+|------|-------|
+| Kettle | 38.00 |
+| Filter | 12.00 |
 
----
+**What happens now:**
 
-The feature works, but B1 lets anyone log in as any user.
-To fix, reply: `fix B1`
+```text
+total = 38.00 + 12.00         → 50.00
+total > FREE_DELIVERY_FROM    → 50.00 > 50 → False
+delivery_fee = 4.99
 ```
+
+The customer is shown 54.99 at checkout instead of 50.00.
+
+**What should happen:** `delivery_fee = 0` and the customer pays 50.00 — the banner and `docs/pricing.md` both say "from 50", which includes 50.
+
+**Suggested fix:** Compare with `>=`.
+
+```diff
+- if total > FREE_DELIVERY_FROM:
++ if total >= FREE_DELIVERY_FROM:
+      delivery_fee = 0
+```
+
+### I1 · The name `x` does not say it holds the order total · optional
+`orders/delivery.py:12` · quality
+
+**The problem:** The variable `x` holds the order total and the name does not show it — reading the threshold check means tracing where `x` came from.
+
+**Suggested fix:** Rename `x` to `total`.
+
+---
+
+The feature works, except that B1 charges for a delivery the shop promised for free.
+To fix, reply: `fix B1`
+````
 
 Order: by severity (`blocker` → `should fix` → `optional`); within one severity, bugs before improvements, then by file path. If two reviewers flag the same `file:line` + issue, they're merged into one finding under both names. With no findings, the report is just the verdict, "What changed" and the closing sentence.
 
@@ -414,7 +437,7 @@ Severity scale:
 - `should fix` — wrong behaviour in plausible cases, missing tests on a risky change, regression risk, performance cliff under realistic load, lock-contending migration DDL
 - `optional` — code smell with limited impact, missing-but-not-critical docs/log/metric, cosmetic issues, naming
 
-The finding block — heading, location line, four bullets — is parsed by [`sl-gitlab-review-comments`](../sl-gitlab-review-comments/), so it is a contract between the two skills.
+The finding block — heading, location line, labelled sections — is parsed by [`sl-gitlab-review-comments`](../sl-gitlab-review-comments/) and posted to the merge request as written, so it is a contract between the two skills.
 
 ## Bundled resources
 

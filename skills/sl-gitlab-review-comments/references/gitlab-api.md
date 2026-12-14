@@ -105,6 +105,23 @@ glab api --method POST "projects/:fullpath/merge_requests/<iid>/draft_notes" \
 
 For a general draft note (line outside the diff), send only `--form "note=<body>"`.
 
+A body is multi-line Markdown with backticks, `$` and quotes (tables, code blocks,
+diffs), so never type it into the command line. Fill a variable from a **quoted**
+heredoc — nothing inside it is expanded — and pass the variable:
+
+```bash
+note=$(cat <<'BODY'
+<!-- sl-overall-review:sl-gitlab-review-comments fp=<fp> -->
+**<severity_label>**
+
+<body>
+BODY
+)
+glab api --method POST "projects/:fullpath/merge_requests/<iid>/draft_notes" \
+  --form "note=$note" \
+  --form "position[position_type]=text"    # … the rest as above
+```
+
 Use `--form`, **not** `-f`/`-F`: those JSON-encode and coerce types, mangling
 the bracketed keys and the SHA strings. glab has no first-class subcommand for
 inline draft notes (`glab mr note` posts a *published, general* note only), so
@@ -124,8 +141,10 @@ least-privilege, short-expiry **project access token** with the `api` scope.
 ## Idempotency
 
 Each note body is prefixed with a hidden marker
-`<!-- sl-overall-review:sl-gitlab-review-comments fp=<sha8(file|line|actual)> -->`
-(an HTML comment — invisible in the UI, present in the raw body). On re-run the
+`<!-- sl-overall-review:sl-gitlab-review-comments fp=<fp> -->`
+(an HTML comment — invisible in the UI, present in the raw body). `fp` comes from
+`parse-findings.mjs`: the first 8 hex of SHA-256 over
+`<file>|<line>|<text of the finding's first section>`, whitespace collapsed. On re-run the
 poster matches the `fp` against existing **draft notes** (the `note` field) and
 **published discussions** (each note's `body`), falling back to a
 `new_path + new_line + old_line + normalized-body` signature, and **skips**
@@ -134,14 +153,21 @@ anything already present.
 ## Script contracts
 
 - `scripts/parse-findings.mjs` — `/sl-overall-review` report text on **stdin** →
-  `{findings:[{id,category,severity,severity_label,title,reviewers,file,line,intended,actual,impact,fix}], summary:{count}, warnings}`
+  `{findings:[{id,category,severity,severity_label,title,reviewers,file,line,sections,body,fp}], summary:{count}, warnings}`
   on stdout. Parses by Markdown structure: a heading `### <ID> · <title> ·
   <severity>`, the line under it (`` `<file>:<line>` · <reviewer>[, <reviewer>] ``),
-  then four bullets read by position (intended, actual, impact, fix) — bullet
-  labels are never interpreted, so a report in any language parses. A finding ends
-  at the next heading or `---`. Only the severity label is matched by name
-  (English/Russian). `severity` ∈ `blocker | should | optional | null`. Exit 0
-  always (empty → warning), 2 if stdin unreadable.
+  then the sections — a line starting with a bold label and its colon
+  (`**<label>:**`) opens one, and it runs to the next label. Labels are never
+  interpreted, so a report in any language parses: `sections` is `[{label,text}]`
+  in order, the first being the problem and the last the suggested fix. `body` is
+  everything under the location line verbatim, line breaks kept; `fp` is the
+  idempotency fingerprint. Nothing inside a fenced block (```` ``` ```` / `~~~`) is
+  interpreted. A finding ends at the next finding heading or at a `---` outside a
+  fenced block. A finding with no sections is the four-bullet layout of
+  `sl-overall-review` before `0.10.0` and comes back with a warning. Only the
+  severity label is matched by name (English/Russian). `severity` ∈
+  `blocker | should | optional | null`. Exit 0 always (empty → warning), 2 if
+  stdin unreadable.
 - `scripts/post-comment.mjs` — job JSON on **stdin**, `GITLAB_TOKEN` (+ optional
   `GITLAB_HOST`) in **env** → `{results, summary}` on stdout. The job's `draft`
   flag defaults to **true** (create draft notes; `false` posts published
