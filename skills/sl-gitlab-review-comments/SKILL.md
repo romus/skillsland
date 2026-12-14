@@ -1,7 +1,7 @@
 ---
 name: sl-gitlab-review-comments
-description: This skill should be used when the user asks to "post the review to GitLab", "comment on the MR", "push review comments to GitLab", "add the findings as inline comments", or invokes "/sl-gitlab-review-comments". Takes the findings from the /sl-overall-review report (B1…/I1… finding blocks with intended / actually / why it matters / fix) and adds them to the matching GitLab Merge Request as pending draft review notes — inline on the diff where possible — phrased in a suggestive register and formatted as Markdown (code is wrapped so GitLab highlights it); you eyeball them in the GitLab UI and click "Submit review" to publish. Mandatory preview-and-confirm gate, per-run selection of which findings to post (explicit finding IDs and/or a severity threshold), idempotent re-runs, and a general-note fallback for lines outside the MR diff. Detects transport (glab CLI, GitLab MCP, then REST). Read-only on local code; the only external write is creating draft notes — it never publishes or submits the review.
-version: 0.5.0
+description: This skill should be used when the user asks to "post the review to GitLab", "comment on the MR", "push review comments to GitLab", "add the findings as inline comments", or invokes "/sl-gitlab-review-comments". Takes the findings from the /sl-overall-review report (B1…/I1… finding blocks, each explained through a reproducible example — the problem, a concrete case, what happens now, what should happen, a suggested fix) and adds them to the matching GitLab Merge Request as pending draft review notes — inline on the diff where possible — posted as written, Markdown tables and code blocks included, in a suggestive register; you eyeball them in the GitLab UI and click "Submit review" to publish. Mandatory preview-and-confirm gate, per-run selection of which findings to post (explicit finding IDs and/or a severity threshold), idempotent re-runs, and a general-note fallback for lines outside the MR diff. Detects transport (glab CLI, GitLab MCP, then REST). Read-only on local code; the only external write is creating draft notes — it never publishes or submits the review.
+version: 0.6.0
 targets:
   - claude-code
   - codex
@@ -27,7 +27,7 @@ You take the findings that `/sl-overall-review` produced in this conversation an
 
 ## Step 0 — Preconditions
 
-Confirm there is an `/sl-overall-review` report to work with **in this conversation** — finding blocks that open with a heading `### <ID> · <title> · <severity>` (IDs `B1`, `B2`, … for bugs and `I1`, `I2`, … for improvements), then a line `` `<file:line>` · <reviewer> ``, then four bullets: intended / actually / why it matters / fix (their labels are in the user's language). If there is none, tell the user to run `/sl-overall-review` first (or paste its output), and stop. Do not invent findings.
+Confirm there is an `/sl-overall-review` report to work with **in this conversation** — finding blocks that open with a heading `### <ID> · <title> · <severity>` (IDs `B1`, `B2`, … for bugs and `I1`, `I2`, … for improvements), then a line `` `<file:line>` · <reviewer> ``, then the finding's sections, each opened by a bold label in the user's language: five for a finding about wrong behavior (the problem / example / what happens now / what should happen / suggested fix), two for a simple one (the problem / suggested fix). If there is none, tell the user to run `/sl-overall-review` first (or paste its output), and stop. Do not invent findings.
 
 ---
 
@@ -42,15 +42,20 @@ node "${SKILL_DIR:-$(dirname "$0")}/scripts/parse-findings.mjs" <<'FINDINGS'
 ### B1 · Login query is open to injection · blocker
 `auth/login.py:42` · security-audit
 
-- **Intended:** ...
-- **Actually:** ...
-- **Why it matters:** ...
-- **Fix:** ...
+**The problem:** ...
+
+**Example:** ...
+
+**What happens now:** ...
+
+**What should happen:** ...
+
+**Suggested fix:** ...
 ...
 FINDINGS
 ```
 
-Parse the JSON: `{findings:[{id,category,severity,severity_label,title,reviewers,file,line,intended,actual,impact,fix}], summary:{count}, warnings}`. `category` is `bug` | `improvement`; `severity` is `blocker` | `should` | `optional`, or `null` when the printed label wasn't recognized; `severity_label` is the label as printed. The four bullets are read by position, so `impact` is the third one ("why it matters"). Surface any `warnings`; for a `null` severity, map `severity_label` to one of the three yourself by its meaning, and say so. If `findings` is empty, report that and stop — and if the report has findings in the older indented layout (`sl-overall-review` before `0.9.0`), say that it needs to be re-run with the current version.
+Parse the JSON: `{findings:[{id,category,severity,severity_label,title,reviewers,file,line,sections,body,fp}], summary:{count}, warnings}`. `category` is `bug` | `improvement`; `severity` is `blocker` | `should` | `optional`, or `null` when the printed label wasn't recognized; `severity_label` is the label as printed. `sections` is the finding's labelled sections in order (`[{label,text}]` — the first is the problem, the last the suggested fix); `body` is everything under the location line exactly as printed, which is what gets posted; `fp` is the idempotency fingerprint. Surface any `warnings`; for a `null` severity, map `severity_label` to one of the three yourself by its meaning, and say so. If `findings` is empty, report that and stop. If the findings have no sections — the four-bullet layout of `sl-overall-review` before `0.10.0` — say that the report needs to be re-run with the current version, and stop.
 
 ---
 
@@ -103,24 +108,18 @@ For each selected finding:
    - On the **REST** path the poster does this classification itself (it fetches `/diffs`); you pass it `{fp, file, line, body}` and read the resulting `anchor`/`reason`.
    - On the **glab/MCP** path, fetch the MR diff yourself (`glab api ".../merge_requests/<iid>/diffs"`) and apply the same rule to build each position.
 
-Compute a stable fingerprint per finding, `fp = sha8(file|line|actual)` (first 8 hex of SHA-256), used for idempotency. Render each comment body as **Markdown** (GitLab renders it) in a **suggestive, collaborative register** — "this could be a problem; here's how it could be fixed" — never a verdict:
+Each finding carries its fingerprint `fp` from the parser — the first 8 hex of SHA-256 over `file|line|<the problem text>` — used for idempotency. The comment body is **Markdown** (GitLab renders it): the severity label, a blank line, then the finding as the report printed it.
 
 ```
 **<severity_label>**
 
-**<intended label>:** <intended>
-
-**<actually label>:** <actual>
-
-**<why-it-matters label>:** <impact>
-
-**<suggestive fix label>:** <fix>
+<body>
 ```
 
-- **Markdown, not plain text.** Separate the header and the four rows with **blank lines** (so they render as distinct paragraphs regardless of the instance's soft-break setting) and **bold** the labels. Wrap any code in the text so GitLab highlights it: short identifiers/expressions in inline `` `backticks` ``; a multi-line snippet in a fenced block ```` ```<lang> … ``` ````, with `<lang>` inferred from the cited file's extension (`.py`→`python`, `.ts`→`ts`, `.js`→`js`, `.go`→`go`, `.rb`→`ruby`, `.java`→`java`, …; bare ```` ``` ```` if unknown). Optional: when the fix is a literal drop-in replacement for the cited line on an inline anchor, the fenced block may be a ```` ```suggestion ```` block.
+- **Verbatim.** `<body>` is the parser's `body` field, unchanged: every section under its label, with the tables, text diagrams and code blocks as printed. Do not reword, shorten or re-wrap it, and do not add commentary or hedging — the example and the walk-through are what lets the author see the problem. Do not add a "draft" tag in the text; GitLab already badges pending notes.
+- **The suggestive register comes from the report.** A comment reads as "this could be a problem; here's how it could be fixed", never as a verdict — and the report's last section is already labelled as a suggestion ("Suggested fix" / «Как можно поправить»), so no label is renamed.
 - **No reviewer attribution in the body.** The header is just the severity label as printed — do **not** print the reviewer name, the `B1`/`I1` ID, or "sl-overall-review". (The reviewer and ID still appear in the Step 4 list, Step 6 preview, and Step 9 report so you can tell findings apart — they are only kept out of what lands on the MR.)
-- Use the labels **as the report printed them**, so they match the language of the finding text; only the fix label is rephrased as a suggestion. Examples — EN: `Intended:` / `Actually:` / `Why it matters:` / `Suggested fix:` · RU: `Хотели:` / `Получилось:` / `Чем плохо:` / `Как можно поправить:`.
-- **Keep it lean.** The severity header plus those four rows, with the wording **verbatim** from sl-overall-review — only adding Markdown code markup around code, never rewording. Do not add extra commentary, hedging, or prose — short comments are the goal. Do not add a "draft" tag in the text; GitLab already badges pending notes.
+- Optional: when the suggested fix carries a fenced block that is a literal drop-in replacement for the cited line on an inline anchor, that block may become a ```` ```suggestion ```` block.
 
 ---
 
@@ -152,7 +151,7 @@ Make clear these land as **pending draft notes** that the user reviews and submi
 
 Everything below creates **draft notes** (`POST .../draft_notes`, whose body field is `note`) — never published discussions. See `references/gitlab-api.md` for the exact mechanics.
 
-- **glab** — one `glab api --method POST ".../draft_notes" --form "note=..." --form "position[...]=..."` call per comment (full form in `references/gitlab-api.md`; use `--form`, never `-f`/`-F`). General-note fallback: only `--form "note=..."`.
+- **glab** — one `glab api --method POST ".../draft_notes" --form "note=..." --form "position[...]=..."` call per comment (full form in `references/gitlab-api.md`; use `--form`, never `-f`/`-F`). General-note fallback: only `--form "note=..."`. A body is multi-line Markdown full of backticks, so hand it over in a shell variable filled from a quoted heredoc (shown in `references/gitlab-api.md`) — typed into the command line, the shell would expand its backticks and `$`.
 - **MCP** — discover a draft-note creation tool (a tool name containing `draft` together with `note`/`create`) and call it with the structured position fields; for a fallback, omit the position. **If the connected MCP server exposes no draft-note tool, do not silently post a published discussion instead** — fall back to the REST path (if `GITLAB_TOKEN` is set) or glab; if neither is available, tell the user the MCP server can't create drafts and offer Dry-run or Cancel.
 - **REST** — pipe a job document into the poster, with `GITLAB_TOKEN` already exported by the user:
 
@@ -168,6 +167,8 @@ Everything below creates **draft notes** (`POST .../draft_notes`, whose body fie
   }
   JOB
   ```
+
+  Each `body` has to be one JSON string (newlines as `\n`, quotes escaped). The parser's `body` value is already in that form, so reuse it as printed behind the severity header rather than retyping it.
 
   The poster fetches diff_refs, classifies lines, dedupes against existing **draft notes and discussions**, and creates draft notes (or, with `"dry_run": true`, reports without writing).
 
